@@ -1,3 +1,4 @@
+# MIGRATION: {"stage":"DONE","attempts":1,"tier":0,"model":"openai/gpt-oss-120b"}
 import json
 from unittest import mock
 import pytest
@@ -6,6 +7,7 @@ from oauthlib import common
 
 from oauthlib.oauth2.rfc8628.grant_types import DeviceCodeGrant
 from oauthlib.oauth2.rfc6749.tokens import BearerToken
+
 
 def create_request(body: str = "") -> common.Request:
     request = common.Request("http://a.b/path", body=body or None)
@@ -28,10 +30,7 @@ def test_custom_auth_validators_unsupported():
     custom_validator = mock.Mock()
     validator = mock.MagicMock()
 
-    expected = (
-        "DeviceCodeGrant does not "
-        "support authorization validators. Use token validators instead."
-    )
+    expected = "DeviceCodeGrant does not support authorization validators. Use token validators instead."
     with pytest.raises(ValueError, match=expected):
         DeviceCodeGrant(validator, pre_auth=[custom_validator])
 
@@ -150,9 +149,7 @@ def test_invalid_grant_type_error():
 
 def test_duplicate_params_error():
     validator = mock.MagicMock()
-    request: common.Request = create_request(
-        "client_id=123&scope=openid&scope=openid"
-    )
+    request: common.Request = create_request("client_id=123&scope=openid&scope=openid")
     request.client = mock.Mock()
 
     auth = DeviceCodeGrant(validator)

@@ -1,47 +1,46 @@
-# -*- coding: utf-8 -*-
+# MIGRATION: {"stage":"DONE","attempts":2,"tier":0,"model":"openai/gpt-oss-120b"}
+import pytest
 from oauthlib.oauth2 import (
-    FatalClientError, OAuth2Error, RequestValidator, Server,
+    FatalClientError,
+    OAuth2Error,
+    RequestValidator,
+    Server,
 )
 from oauthlib.oauth2.rfc6749 import (
-    BaseEndpoint, catch_errors_and_unavailability,
+    BaseEndpoint,
+    catch_errors_and_unavailability,
 )
 
-from tests.unittest import TestCase
 
-
-class BaseEndpointTest(TestCase):
-
+class TestBaseEndpoint:
     def test_default_config(self):
         endpoint = BaseEndpoint()
-        self.assertFalse(endpoint.catch_errors)
-        self.assertTrue(endpoint.available)
+        assert not endpoint.catch_errors
+        assert endpoint.available
         endpoint.catch_errors = True
-        self.assertTrue(endpoint.catch_errors)
+        assert endpoint.catch_errors
         endpoint.available = False
-        self.assertFalse(endpoint.available)
+        assert not endpoint.available
 
     def test_error_catching(self):
         validator = RequestValidator()
         server = Server(validator)
         server.catch_errors = True
-        _h, b, s = server.create_token_response(
-            'https://example.com', body='grant_type=authorization_code&code=abc'
-        )
-        self.assertIn("server_error", b)
-        self.assertEqual(s, 500)
+        _h, b, s = server.create_token_response("https://example.com", body="grant_type=authorization_code&code=abc")
+        assert "server_error" in b
+        assert s == 500
 
     def test_unavailability(self):
         validator = RequestValidator()
         server = Server(validator)
         server.available = False
-        _h, b, s = server.create_authorization_response('https://example.com')
-        self.assertIn("temporarily_unavailable", b)
-        self.assertEqual(s, 503)
+        _h, b, s = server.create_authorization_response("https://example.com")
+        assert "temporarily_unavailable" in b
+        assert s == 503
 
     def test_wrapper(self):
 
         class TestServer(Server):
-
             @catch_errors_and_unavailability
             def throw_error(self, uri):
                 raise ValueError()
@@ -58,18 +57,22 @@ class BaseEndpointTest(TestCase):
         server = TestServer(validator)
 
         server.catch_errors = True
-        _h, b, s = server.throw_error('a')
-        self.assertIn("server_error", b)
-        self.assertEqual(s, 500)
+        _h, b, s = server.throw_error("a")
+        assert "server_error" in b
+        assert s == 500
 
         server.available = False
-        _h, b, s = server.throw_error('a')
-        self.assertIn("temporarily_unavailable", b)
-        self.assertEqual(s, 503)
+        _h, b, s = server.throw_error("a")
+        assert "temporarily_unavailable" in b
+        assert s == 503
 
         server.available = True
-        self.assertRaises(OAuth2Error, server.throw_oauth_error, 'a')
-        self.assertRaises(FatalClientError, server.throw_fatal_oauth_error, 'a')
+        with pytest.raises(OAuth2Error):
+            server.throw_oauth_error("a")
+        with pytest.raises(FatalClientError):
+            server.throw_fatal_oauth_error("a")
         server.catch_errors = False
-        self.assertRaises(OAuth2Error, server.throw_oauth_error, 'a')
-        self.assertRaises(FatalClientError, server.throw_fatal_oauth_error, 'a')
+        with pytest.raises(OAuth2Error):
+            server.throw_oauth_error("a")
+        with pytest.raises(FatalClientError):
+            server.throw_fatal_oauth_error("a")

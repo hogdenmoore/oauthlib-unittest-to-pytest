@@ -1,231 +1,253 @@
+# MIGRATION: {"stage":"DONE","attempts":2,"tier":0,"model":"openai/gpt-oss-120b"}
 # -*- coding: utf-8 -*-
 import json
+from collections import Counter
+from urllib.parse import urlparse, parse_qsl
+
+import pytest
 from unittest import mock
 
 from oauthlib import common
 from oauthlib.oauth2.rfc6749 import errors, tokens
 from oauthlib.oauth2.rfc6749.endpoints import Server
-from oauthlib.oauth2.rfc6749.endpoints.authorization import (
-    AuthorizationEndpoint,
-)
+from oauthlib.oauth2.rfc6749.endpoints.authorization import AuthorizationEndpoint
 from oauthlib.oauth2.rfc6749.endpoints.resource import ResourceEndpoint
 from oauthlib.oauth2.rfc6749.endpoints.token import TokenEndpoint
 from oauthlib.oauth2.rfc6749.grant_types import (
-    AuthorizationCodeGrant, ClientCredentialsGrant, ImplicitGrant,
+    AuthorizationCodeGrant,
+    ClientCredentialsGrant,
+    ImplicitGrant,
     ResourceOwnerPasswordCredentialsGrant,
 )
 
-from tests.unittest import TestCase
+
+def assert_url_equal(a, b, parse_fragment=False):
+    """URL comparison where query param order is insignificant."""
+    parsed_a = urlparse(a, allow_fragments=parse_fragment)
+    parsed_b = urlparse(b, allow_fragments=parse_fragment)
+    query_a = parse_qsl(parsed_a.query)
+    query_b = parse_qsl(parsed_b.query)
+
+    if parse_fragment:
+        fragment_a = parse_qsl(parsed_a.fragment)
+        fragment_b = parse_qsl(parsed_b.fragment)
+        assert Counter(fragment_a) == Counter(fragment_b)
+    else:
+        assert parsed_a.fragment == parsed_b.fragment
+
+    assert parsed_a.scheme == parsed_b.scheme
+    assert parsed_a.netloc == parsed_b.netloc
+    assert parsed_a.path == parsed_b.path
+    assert parsed_a.params == parsed_b.params
+    assert parsed_a.username == parsed_b.username
+    assert parsed_a.password == parsed_b.password
+    assert parsed_a.hostname == parsed_b.hostname
+    assert parsed_a.port == parsed_b.port
+    assert Counter(query_a) == Counter(query_b)
 
 
-class AuthorizationEndpointTest(TestCase):
+def assert_form_body_equal(a, b):
+    """Form body comparison where order is insignificant."""
+    assert Counter(parse_qsl(a)) == Counter(parse_qsl(b))
 
-    def setUp(self):
+
+class TestAuthorizationEndpoint:
+    def setup_method(self):
         self.mock_validator = mock.MagicMock()
         self.mock_validator.get_code_challenge.return_value = None
-        self.addCleanup(setattr, self, 'mock_validator', mock.MagicMock())
-        auth_code = AuthorizationCodeGrant(
-            request_validator=self.mock_validator)
+
+        auth_code = AuthorizationCodeGrant(request_validator=self.mock_validator)
         auth_code.save_authorization_code = mock.MagicMock()
-        implicit = ImplicitGrant(
-            request_validator=self.mock_validator)
+        implicit = ImplicitGrant(request_validator=self.mock_validator)
         implicit.save_token = mock.MagicMock()
 
         response_types = {
-            'code': auth_code,
-            'token': implicit,
-            'none': auth_code
+            "code": auth_code,
+            "token": implicit,
+            "none": auth_code,
         }
         self.expires_in = 1800
-        token = tokens.BearerToken(
-            self.mock_validator,
-            expires_in=self.expires_in
-        )
+        token = tokens.BearerToken(self.mock_validator, expires_in=self.expires_in)
         self.endpoint = AuthorizationEndpoint(
-            default_response_type='code',
+            default_response_type="code",
             default_token_type=token,
-            response_types=response_types
+            response_types=response_types,
         )
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_authorization_grant(self):
-        uri = 'http://i.b/l?response_type=code&client_id=me&scope=all+of+them&state=xyz'
-        uri += '&redirect_uri=http%3A%2F%2Fback.to%2Fme'
-        headers, _body, _status_code = self.endpoint.create_authorization_response(
-            uri, scopes=['all', 'of', 'them'])
-        self.assertIn('Location', headers)
-        self.assertURLEqual(headers['Location'], 'http://back.to/me?code=abc&state=xyz')
+        uri = "http://i.b/l?response_type=code&client_id=me&scope=all+of+them&state=xyz&redirect_uri=http%3A%2F%2Fback.to%2Fme"
+        headers, _body, _status_code = self.endpoint.create_authorization_response(uri, scopes=["all", "of", "them"])
+        assert "Location" in headers
+        assert_url_equal(
+            headers["Location"],
+            "http://back.to/me?code=abc&state=xyz",
+        )
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_implicit_grant(self):
-        uri = 'http://i.b/l?response_type=token&client_id=me&scope=all+of+them&state=xyz'
-        uri += '&redirect_uri=http%3A%2F%2Fback.to%2Fme'
-        headers, _body, _status_code = self.endpoint.create_authorization_response(
-            uri, scopes=['all', 'of', 'them'])
-        self.assertIn('Location', headers)
-        self.assertURLEqual(headers['Location'], 'http://back.to/me#access_token=abc&expires_in=' + str(self.expires_in) + '&token_type=Bearer&state=xyz&scope=all+of+them', parse_fragment=True)
+        uri = "http://i.b/l?response_type=token&client_id=me&scope=all+of+them&state=xyz&redirect_uri=http%3A%2F%2Fback.to%2Fme"
+        headers, _body, _status_code = self.endpoint.create_authorization_response(uri, scopes=["all", "of", "them"])
+        assert "Location" in headers
+        expected = f"http://back.to/me#access_token=abc&expires_in={self.expires_in}&token_type=Bearer&state=xyz&scope=all+of+them"
+        assert_url_equal(
+            headers["Location"],
+            expected,
+            parse_fragment=True,
+        )
 
     def test_none_grant(self):
-        uri = 'http://i.b/l?response_type=none&client_id=me&scope=all+of+them&state=xyz'
-        uri += '&redirect_uri=http%3A%2F%2Fback.to%2Fme'
-        headers, body, status_code = self.endpoint.create_authorization_response(
-            uri, scopes=['all', 'of', 'them'])
-        self.assertIn('Location', headers)
-        self.assertURLEqual(headers['Location'], 'http://back.to/me?state=xyz', parse_fragment=True)
-        self.assertIsNone(body)
-        self.assertEqual(status_code, 302)
+        uri = "http://i.b/l?response_type=none&client_id=me&scope=all+of+them&state=xyz&redirect_uri=http%3A%2F%2Fback.to%2Fme"
+        headers, body, status_code = self.endpoint.create_authorization_response(uri, scopes=["all", "of", "them"])
+        assert "Location" in headers
+        assert_url_equal(
+            headers["Location"],
+            "http://back.to/me?state=xyz",
+            parse_fragment=True,
+        )
+        assert body is None
+        assert status_code == 302
 
         # and without the state parameter
-        uri = 'http://i.b/l?response_type=none&client_id=me&scope=all+of+them'
-        uri += '&redirect_uri=http%3A%2F%2Fback.to%2Fme'
-        headers, body, status_code = self.endpoint.create_authorization_response(
-            uri, scopes=['all', 'of', 'them'])
-        self.assertIn('Location', headers)
-        self.assertURLEqual(headers['Location'], 'http://back.to/me', parse_fragment=True)
-        self.assertIsNone(body)
-        self.assertEqual(status_code, 302)
+        uri = "http://i.b/l?response_type=none&client_id=me&scope=all+of+them&redirect_uri=http%3A%2F%2Fback.to%2Fme"
+        headers, body, status_code = self.endpoint.create_authorization_response(uri, scopes=["all", "of", "them"])
+        assert "Location" in headers
+        assert_url_equal(
+            headers["Location"],
+            "http://back.to/me",
+            parse_fragment=True,
+        )
+        assert body is None
+        assert status_code == 302
 
     def test_missing_type(self):
-        uri = 'http://i.b/l?client_id=me&scope=all+of+them'
-        uri += '&redirect_uri=http%3A%2F%2Fback.to%2Fme'
-        self.mock_validator.validate_request = mock.MagicMock(
-            side_effect=errors.InvalidRequestError())
-        headers, _body, _status_code = self.endpoint.create_authorization_response(
-            uri, scopes=['all', 'of', 'them'])
-        self.assertIn('Location', headers)
-        self.assertURLEqual(headers['Location'], 'http://back.to/me?error=invalid_request&error_description=Missing+response_type+parameter.')
+        uri = "http://i.b/l?client_id=me&scope=all+of+them&redirect_uri=http%3A%2F%2Fback.to%2Fme"
+        self.mock_validator.validate_request = mock.MagicMock(side_effect=errors.InvalidRequestError())
+        headers, _body, _status_code = self.endpoint.create_authorization_response(uri, scopes=["all", "of", "them"])
+        assert "Location" in headers
+        assert_url_equal(
+            headers["Location"],
+            "http://back.to/me?error=invalid_request&error_description=Missing+response_type+parameter.",
+        )
 
     def test_invalid_type(self):
-        uri = 'http://i.b/l?response_type=invalid&client_id=me&scope=all+of+them'
-        uri += '&redirect_uri=http%3A%2F%2Fback.to%2Fme'
-        self.mock_validator.validate_request = mock.MagicMock(
-            side_effect=errors.UnsupportedResponseTypeError())
-        headers, _body, _status_code = self.endpoint.create_authorization_response(
-            uri, scopes=['all', 'of', 'them'])
-        self.assertIn('Location', headers)
-        self.assertURLEqual(headers['Location'], 'http://back.to/me?error=unsupported_response_type')
+        uri = "http://i.b/l?response_type=invalid&client_id=me&scope=all+of+them&redirect_uri=http%3A%2F%2Fback.to%2Fme"
+        self.mock_validator.validate_request = mock.MagicMock(side_effect=errors.UnsupportedResponseTypeError())
+        headers, _body, _status_code = self.endpoint.create_authorization_response(uri, scopes=["all", "of", "them"])
+        assert "Location" in headers
+        assert_url_equal(
+            headers["Location"],
+            "http://back.to/me?error=unsupported_response_type",
+        )
 
 
-class TokenEndpointTest(TestCase):
-
-    def setUp(self):
+class TestTokenEndpoint:
+    def setup_method(self):
         def set_user(request):
             request.user = mock.MagicMock()
             request.client = mock.MagicMock()
-            request.client.client_id = 'mocked_client_id'
+            request.client.client_id = "mocked_client_id"
             return True
 
         self.mock_validator = mock.MagicMock()
         self.mock_validator.authenticate_client.side_effect = set_user
         self.mock_validator.get_code_challenge.return_value = None
-        self.addCleanup(setattr, self, 'mock_validator', mock.MagicMock())
-        auth_code = AuthorizationCodeGrant(
-            request_validator=self.mock_validator)
-        password = ResourceOwnerPasswordCredentialsGrant(
-            request_validator=self.mock_validator)
-        client = ClientCredentialsGrant(
-            request_validator=self.mock_validator)
+
+        auth_code = AuthorizationCodeGrant(request_validator=self.mock_validator)
+        password = ResourceOwnerPasswordCredentialsGrant(request_validator=self.mock_validator)
+        client = ClientCredentialsGrant(request_validator=self.mock_validator)
+
         supported_types = {
-            'authorization_code': auth_code,
-            'password': password,
-            'client_credentials': client,
+            "authorization_code": auth_code,
+            "password": password,
+            "client_credentials": client,
         }
         self.expires_in = 1800
-        token = tokens.BearerToken(
-            self.mock_validator,
-            expires_in=self.expires_in
-        )
+        token = tokens.BearerToken(self.mock_validator, expires_in=self.expires_in)
         self.endpoint = TokenEndpoint(
-            'authorization_code',
+            "authorization_code",
             default_token_type=token,
-            grant_types=supported_types
+            grant_types=supported_types,
         )
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_authorization_grant(self):
-        body = 'grant_type=authorization_code&code=abc&scope=all+of+them'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "grant_type=authorization_code&code=abc&scope=all+of+them"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': 'abc',
-            'refresh_token': 'abc',
-            'scope': 'all of them'
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": "abc",
+            "refresh_token": "abc",
+            "scope": "all of them",
         }
-        self.assertEqual(json.loads(body), token)
+        assert json.loads(body) == token
 
-        body = 'grant_type=authorization_code&code=abc'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "grant_type=authorization_code&code=abc"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': 'abc',
-            'refresh_token': 'abc'
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": "abc",
+            "refresh_token": "abc",
         }
-        self.assertEqual(json.loads(body), token)
+        assert json.loads(body) == token
 
         # try with additional custom variables
-        body = 'grant_type=authorization_code&code=abc&state=foobar'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
-        self.assertEqual(json.loads(body), token)
+        body = "grant_type=authorization_code&code=abc&state=foobar"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
+        assert json.loads(body) == token
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_password_grant(self):
-        body = 'grant_type=password&username=a&password=hello&scope=all+of+them'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "grant_type=password&username=a&password=hello&scope=all+of+them"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': 'abc',
-            'refresh_token': 'abc',
-            'scope': 'all of them',
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": "abc",
+            "refresh_token": "abc",
+            "scope": "all of them",
         }
-        self.assertEqual(json.loads(body), token)
+        assert json.loads(body) == token
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_client_grant(self):
-        body = 'grant_type=client_credentials&scope=all+of+them'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "grant_type=client_credentials&scope=all+of+them"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': 'abc',
-            'scope': 'all of them',
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": "abc",
+            "scope": "all of them",
         }
-        self.assertEqual(json.loads(body), token)
+        assert json.loads(body) == token
 
     def test_missing_type(self):
-        _, body, _ = self.endpoint.create_token_response('', body='')
-        token = {'error': 'unsupported_grant_type'}
-        self.assertEqual(json.loads(body), token)
+        _, body, _ = self.endpoint.create_token_response("", body="")
+        token = {"error": "unsupported_grant_type"}
+        assert json.loads(body) == token
 
     def test_invalid_type(self):
-        body = 'grant_type=invalid'
-        _, body, _ = self.endpoint.create_token_response('', body=body)
-        token = {'error': 'unsupported_grant_type'}
-        self.assertEqual(json.loads(body), token)
+        body = "grant_type=invalid"
+        _, body, _ = self.endpoint.create_token_response("", body=body)
+        token = {"error": "unsupported_grant_type"}
+        assert json.loads(body) == token
 
 
-class SignedTokenEndpointTest(TestCase):
-
-    def setUp(self):
+class TestSignedTokenEndpoint:
+    def setup_method(self):
         self.expires_in = 1800
 
         def set_user(request):
             request.user = mock.MagicMock()
             request.client = mock.MagicMock()
-            request.client.client_id = 'mocked_client_id'
+            request.client.client_id = "mocked_client_id"
             return True
 
         self.mock_validator = mock.MagicMock()
         self.mock_validator.get_code_challenge.return_value = None
         self.mock_validator.authenticate_client.side_effect = set_user
-        self.addCleanup(setattr, self, 'mock_validator', mock.MagicMock())
 
         self.private_pem = """
 -----BEGIN RSA PRIVATE KEY-----
@@ -269,123 +291,116 @@ twIDAQAB
 -----END PUBLIC KEY-----
         """
 
-        signed_token = tokens.signed_token_generator(self.private_pem,
-                                                     user_id=123)
+        signed_token = tokens.signed_token_generator(self.private_pem, user_id=123)
         self.endpoint = Server(
             self.mock_validator,
             token_expires_in=self.expires_in,
             token_generator=signed_token,
-            refresh_token_generator=tokens.random_token_generator
+            refresh_token_generator=tokens.random_token_generator,
         )
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_authorization_grant(self):
-        body = 'client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=authorization_code&code=abc&scope=all+of+them'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=authorization_code&code=abc&scope=all+of+them"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         body = json.loads(body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': body['access_token'],
-            'refresh_token': 'abc',
-            'scope': 'all of them'
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": body["access_token"],
+            "refresh_token": "abc",
+            "scope": "all of them",
         }
-        self.assertEqual(body, token)
+        assert body == token
 
-        body = 'client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=authorization_code&code=abc'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=authorization_code&code=abc"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         body = json.loads(body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': body['access_token'],
-            'refresh_token': 'abc'
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": body["access_token"],
+            "refresh_token": "abc",
         }
-        self.assertEqual(body, token)
+        assert body == token
 
         # try with additional custom variables
-        body = 'client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=authorization_code&code=abc&state=foobar'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=authorization_code&code=abc&state=foobar"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         body = json.loads(body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': body['access_token'],
-            'refresh_token': 'abc'
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": body["access_token"],
+            "refresh_token": "abc",
         }
-        self.assertEqual(body, token)
+        assert body == token
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_password_grant(self):
-        body = 'grant_type=password&username=a&password=hello&scope=all+of+them'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "grant_type=password&username=a&password=hello&scope=all+of+them"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         body = json.loads(body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': body['access_token'],
-            'refresh_token': 'abc',
-            'scope': 'all of them',
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": body["access_token"],
+            "refresh_token": "abc",
+            "scope": "all of them",
         }
-        self.assertEqual(body, token)
+        assert body == token
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_scopes_and_user_id_stored_in_access_token(self):
-        body = 'grant_type=password&username=a&password=hello&scope=all+of+them'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "grant_type=password&username=a&password=hello&scope=all+of+them"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
 
-        access_token = json.loads(body)['access_token']
-
+        access_token = json.loads(body)["access_token"]
         claims = common.verify_signed_token(self.public_pem, access_token)
 
-        self.assertEqual(claims['scope'], 'all of them')
-        self.assertEqual(claims['user_id'], 123)
+        assert claims["scope"] == "all of them"
+        assert claims["user_id"] == 123
 
-    @mock.patch('oauthlib.common.generate_token', new=lambda: 'abc')
+    @mock.patch("oauthlib.common.generate_token", new=lambda: "abc")
     def test_client_grant(self):
-        body = 'grant_type=client_credentials&scope=all+of+them'
-        _headers, body, _status_code = self.endpoint.create_token_response(
-            '', body=body)
+        body = "grant_type=client_credentials&scope=all+of+them"
+        _headers, body, _status_code = self.endpoint.create_token_response("", body=body)
         body = json.loads(body)
         token = {
-            'token_type': 'Bearer',
-            'expires_in': self.expires_in,
-            'access_token': body['access_token'],
-            'scope': 'all of them',
+            "token_type": "Bearer",
+            "expires_in": self.expires_in,
+            "access_token": body["access_token"],
+            "scope": "all of them",
         }
-        self.assertEqual(body, token)
+        assert body == token
 
     def test_missing_type(self):
-        _, body, _ = self.endpoint.create_token_response('', body='client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&code=abc')
-        token = {'error': 'unsupported_grant_type'}
-        self.assertEqual(json.loads(body), token)
+        _, body, _ = self.endpoint.create_token_response(
+            "",
+            body="client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&code=abc",
+        )
+        token = {"error": "unsupported_grant_type"}
+        assert json.loads(body) == token
 
     def test_invalid_type(self):
-        body = 'client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=invalid&code=abc'
-        _, body, _ = self.endpoint.create_token_response('', body=body)
-        token = {'error': 'unsupported_grant_type'}
-        self.assertEqual(json.loads(body), token)
+        body = "client_id=me&redirect_uri=http%3A%2F%2Fback.to%2Fme&grant_type=invalid&code=abc"
+        _, body, _ = self.endpoint.create_token_response("", body=body)
+        token = {"error": "unsupported_grant_type"}
+        assert json.loads(body) == token
 
 
-class ResourceEndpointTest(TestCase):
-
-    def setUp(self):
+class TestResourceEndpoint:
+    def setup_method(self):
         self.mock_validator = mock.MagicMock()
-        self.addCleanup(setattr, self, 'mock_validator', mock.MagicMock())
         token = tokens.BearerToken(request_validator=self.mock_validator)
         self.endpoint = ResourceEndpoint(
-            default_token='Bearer',
-            token_types={'Bearer': token}
+            default_token="Bearer",
+            token_types={"Bearer": token},
         )
 
     def test_defaults(self):
-        uri = 'http://a.b/path?some=query'
+        uri = "http://a.b/path?some=query"
         self.mock_validator.validate_bearer_token.return_value = False
         valid, request = self.endpoint.verify_request(uri)
-        self.assertFalse(valid)
-        self.assertEqual(request.token_type, 'Bearer')
+        assert not valid
+        assert request.token_type == "Bearer"

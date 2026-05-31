@@ -1,5 +1,7 @@
+# MIGRATION: {"stage":"DONE","attempts":5,"tier":0,"model":"openai/gpt-oss-120b"}
 import json
-from unittest import TestCase, mock
+import pytest
+from unittest import mock
 
 from oauthlib.common import Request, urlencode
 from oauthlib.oauth2.rfc6749 import errors
@@ -7,7 +9,7 @@ from oauthlib.oauth2.rfc8628.endpoints.pre_configured import DeviceApplicationSe
 from oauthlib.oauth2.rfc8628.request_validator import RequestValidator
 
 
-class ErrorResponseTest(TestCase):
+class TestErrorResponse:
     def set_client(self, request):
         request.client = mock.MagicMock()
         request.client.client_id = "mocked"
@@ -26,21 +28,18 @@ class ErrorResponseTest(TestCase):
 
     def assert_request_raises(self, error, request):
         """Test that the request fails similarly on the validation and response endpoint."""
-        self.assertRaises(
-            error,
-            self.device.validate_device_authorization_request,
-            request,
-        )
-        self.assertRaises(
-            error,
-            self.device.create_device_authorization_response,
-            uri=request.uri,
-            http_method=request.http_method,
-            body=request.body,
-            headers=request.headers,
-        )
+        with pytest.raises(error):
+            self.device.validate_device_authorization_request(request)
 
-    def setUp(self):
+        with pytest.raises(error):
+            self.device.create_device_authorization_response(
+                uri=request.uri,
+                http_method=request.http_method,
+                body=request.body,
+                headers=request.headers,
+            )
+
+    def setup_method(self):
         self.validator = mock.MagicMock(spec=RequestValidator)
         self.validator.get_default_redirect_uri.return_value = None
         self.validator.get_code_challenge.return_value = None
@@ -53,14 +52,13 @@ class ErrorResponseTest(TestCase):
 
     def test_empty_client_id(self):
         # Device code grant
-        self.assertRaises(
-            errors.MissingClientIdError,
-            self.device.create_device_authorization_response,
-            "https://i.l/",
-            "POST",
-            "client_id=",
-            {"Content-Type": "application/x-www-form-urlencoded"},
-        )
+        with pytest.raises(errors.MissingClientIdError):
+            self.device.create_device_authorization_response(
+                "https://i.l/",
+                "POST",
+                "client_id=",
+                {"Content-Type": "application/x-www-form-urlencoded"},
+            )
 
     def test_invalid_client_id(self):
         request = self.build_request(client_id="foo")

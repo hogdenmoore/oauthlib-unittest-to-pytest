@@ -1,3 +1,4 @@
+# MIGRATION: {"stage":"DONE","attempts":8,"tier":0,"model":"openai/gpt-oss-120b"}
 # -*- coding: utf-8 -*-
 from unittest import mock
 
@@ -10,51 +11,50 @@ from oauthlib.openid.connect.core.grant_types.authorization_code import (
     AuthorizationCodeGrant,
 )
 from oauthlib.openid.connect.core.grant_types.dispatchers import (
-    AuthorizationTokenGrantDispatcher, ImplicitTokenGrantDispatcher,
+    AuthorizationTokenGrantDispatcher,
+    ImplicitTokenGrantDispatcher,
 )
 from oauthlib.openid.connect.core.grant_types.implicit import ImplicitGrant
 
-from tests.unittest import TestCase
 
-
-class ImplicitTokenGrantDispatcherTest(TestCase):
-    def setUp(self):
-        self.request = Request('http://a.b/path')
+class TestImplicitTokenGrantDispatcher:
+    def setup_method(self, method):
+        self.request = Request("http://a.b/path")
         request_validator = mock.MagicMock()
         implicit_grant = OAuth2ImplicitGrant(request_validator)
         openid_connect_implicit = ImplicitGrant(request_validator)
 
         self.dispatcher = ImplicitTokenGrantDispatcher(
             default_grant=implicit_grant,
-            oidc_grant=openid_connect_implicit
+            oidc_grant=openid_connect_implicit,
         )
 
     def test_create_authorization_response_openid(self):
-        self.request.scopes = ('hello', 'openid')
-        self.request.response_type = 'id_token'
+        self.request.scopes = ("hello", "openid")
+        self.request.response_type = "id_token"
         handler = self.dispatcher._handler_for_request(self.request)
-        self.assertIsInstance(handler, ImplicitGrant)
+        assert isinstance(handler, ImplicitGrant)
 
     def test_validate_authorization_request_openid(self):
-        self.request.scopes = ('hello', 'openid')
-        self.request.response_type = 'id_token'
+        self.request.scopes = ("hello", "openid")
+        self.request.response_type = "id_token"
         handler = self.dispatcher._handler_for_request(self.request)
-        self.assertIsInstance(handler, ImplicitGrant)
+        assert isinstance(handler, ImplicitGrant)
 
     def test_create_authorization_response_oauth(self):
-        self.request.scopes = ('hello', 'world')
+        self.request.scopes = ("hello", "world")
         handler = self.dispatcher._handler_for_request(self.request)
-        self.assertIsInstance(handler, OAuth2ImplicitGrant)
+        assert isinstance(handler, OAuth2ImplicitGrant)
 
     def test_validate_authorization_request_oauth(self):
-        self.request.scopes = ('hello', 'world')
+        self.request.scopes = ("hello", "world")
         handler = self.dispatcher._handler_for_request(self.request)
-        self.assertIsInstance(handler, OAuth2ImplicitGrant)
+        assert isinstance(handler, OAuth2ImplicitGrant)
 
 
-class DispatcherTest(TestCase):
-    def setUp(self):
-        self.request = Request('http://a.b/path')
+class DispatcherTest:
+    def setup_method(self, method):
+        self.request = Request("http://a.b/path")
         self.request.decoded_body = (
             ("client_id", "me"),
             ("code", "code"),
@@ -66,57 +66,63 @@ class DispatcherTest(TestCase):
         self.openid_connect_auth = AuthorizationCodeGrant(self.request_validator)
 
 
-class AuthTokenGrantDispatcherOpenIdTest(DispatcherTest):
-
-    def setUp(self):
-        super().setUp()
-        self.request_validator.get_authorization_code_scopes.return_value = ('hello', 'openid')
+class TestAuthTokenGrantDispatcherOpenId(DispatcherTest):
+    def setup_method(self, method):
+        super().setup_method(method)
+        self.request_validator.get_authorization_code_scopes.return_value = (
+            "hello",
+            "openid",
+        )
         self.dispatcher = AuthorizationTokenGrantDispatcher(
             self.request_validator,
             default_grant=self.auth_grant,
-            oidc_grant=self.openid_connect_auth
+            oidc_grant=self.openid_connect_auth,
         )
 
     def test_create_token_response_openid(self):
         handler = self.dispatcher._handler_for_request(self.request)
-        self.assertIsInstance(handler, AuthorizationCodeGrant)
-        self.assertTrue(self.dispatcher.request_validator.get_authorization_code_scopes.called)
+        assert isinstance(handler, AuthorizationCodeGrant)
+        assert self.dispatcher.request_validator.get_authorization_code_scopes.called
 
 
-class AuthTokenGrantDispatcherOpenIdWithoutCodeTest(DispatcherTest):
-
-    def setUp(self):
-        super().setUp()
+class TestAuthTokenGrantDispatcherOpenIdWithoutCode(DispatcherTest):
+    def setup_method(self, method):
+        super().setup_method(method)
         self.request.decoded_body = (
             ("client_id", "me"),
             ("code", ""),
             ("redirect_url", "https://a.b/cb"),
         )
-        self.request_validator.get_authorization_code_scopes.return_value = ('hello', 'openid')
+        self.request_validator.get_authorization_code_scopes.return_value = (
+            "hello",
+            "openid",
+        )
         self.dispatcher = AuthorizationTokenGrantDispatcher(
             self.request_validator,
             default_grant=self.auth_grant,
-            oidc_grant=self.openid_connect_auth
+            oidc_grant=self.openid_connect_auth,
         )
 
     def test_create_token_response_openid_without_code(self):
         handler = self.dispatcher._handler_for_request(self.request)
-        self.assertIsInstance(handler, OAuth2AuthorizationCodeGrant)
-        self.assertFalse(self.dispatcher.request_validator.get_authorization_code_scopes.called)
+        assert isinstance(handler, OAuth2AuthorizationCodeGrant)
+        assert not self.dispatcher.request_validator.get_authorization_code_scopes.called
 
 
-class AuthTokenGrantDispatcherOAuthTest(DispatcherTest):
-
-    def setUp(self):
-        super().setUp()
-        self.request_validator.get_authorization_code_scopes.return_value = ('hello', 'world')
+class TestAuthTokenGrantDispatcherOAuth(DispatcherTest):
+    def setup_method(self, method):
+        super().setup_method(method)
+        self.request_validator.get_authorization_code_scopes.return_value = (
+            "hello",
+            "world",
+        )
         self.dispatcher = AuthorizationTokenGrantDispatcher(
             self.request_validator,
             default_grant=self.auth_grant,
-            oidc_grant=self.openid_connect_auth
+            oidc_grant=self.openid_connect_auth,
         )
 
     def test_create_token_response_oauth(self):
         handler = self.dispatcher._handler_for_request(self.request)
-        self.assertIsInstance(handler, OAuth2AuthorizationCodeGrant)
-        self.assertTrue(self.dispatcher.request_validator.get_authorization_code_scopes.called)
+        assert isinstance(handler, OAuth2AuthorizationCodeGrant)
+        assert self.dispatcher.request_validator.get_authorization_code_scopes.called

@@ -1,19 +1,46 @@
-import os
-from unittest.mock import patch
+# MIGRATION: {"stage":"DONE","attempts":6,"tier":0,"model":"openai/gpt-oss-120b"}
+from urllib import parse as urlparse
+from collections import Counter
 
-from oauthlib import signals
 from oauthlib.oauth2 import DeviceClient
 
-from tests.unittest import TestCase
+
+def assert_url_equal(a, b, parse_fragment=False):
+    """Assert that two URLs are equal, ignoring order of query parameters (and
+    fragment parameters when ``parse_fragment`` is True)."""
+    parsed_a = urlparse.urlparse(a, allow_fragments=parse_fragment)
+    parsed_b = urlparse.urlparse(b, allow_fragments=parse_fragment)
+
+    if parse_fragment:
+        fragment_a = urlparse.parse_qsl(parsed_a.fragment)
+        fragment_b = urlparse.parse_qsl(parsed_b.fragment)
+        assert Counter(fragment_a) == Counter(fragment_b)
+    else:
+        assert parsed_a.fragment == parsed_b.fragment
+
+    assert parsed_a.scheme == parsed_b.scheme
+    assert parsed_a.netloc == parsed_b.netloc
+    assert parsed_a.path == parsed_b.path
+    assert parsed_a.params == parsed_b.params
+    assert parsed_a.username == parsed_b.username
+    assert parsed_a.password == parsed_b.password
+    assert parsed_a.hostname == parsed_b.hostname
+    assert parsed_a.port == parsed_b.port
+
+    query_a = urlparse.parse_qsl(parsed_a.query)
+    query_b = urlparse.parse_qsl(parsed_b.query)
+    assert Counter(query_a) == Counter(query_b)
 
 
-class DeviceClientTest(TestCase):
+def assert_form_body_equal(a, b):
+    """Assert that two URL-encoded form bodies are equal, ignoring order of
+    parameters."""
+    assert Counter(urlparse.parse_qsl(a)) == Counter(urlparse.parse_qsl(b))
 
+
+class TestDeviceClient:
     client_id = "someclientid"
-    kwargs = {
-        "some": "providers",
-        "require": "extra arguments"
-    }
+    kwargs = {"some": "providers", "require": "extra arguments"}
 
     client_secret = "asecret"
 
@@ -38,26 +65,25 @@ class DeviceClientTest(TestCase):
 
         # Basic, no extra arguments
         body = client.prepare_request_body(self.device_code, body=self.body)
-        self.assertFormBodyEqual(body, self.body_code)
+        assert_form_body_equal(body, self.body_code)
 
         rclient = DeviceClient(self.client_id)
         body = rclient.prepare_request_body(self.device_code, body=self.body)
-        self.assertFormBodyEqual(body, self.body_code)
+        assert_form_body_equal(body, self.body_code)
 
         # With extra parameters
-        body = client.prepare_request_body(
-            self.device_code, body=self.body, **self.kwargs)
-        self.assertFormBodyEqual(body, self.body_kwargs)
+        body = client.prepare_request_body(self.device_code, body=self.body, **self.kwargs)
+        assert_form_body_equal(body, self.body_kwargs)
 
     def test_request_uri(self):
         client = DeviceClient(self.client_id)
 
         uri = client.prepare_request_uri(self.uri)
-        self.assertURLEqual(uri, self.uri_grant)
+        assert_url_equal(uri, self.uri_grant)
 
         client = DeviceClient(self.client_id, client_secret=self.client_secret)
         uri = client.prepare_request_uri(self.uri)
-        self.assertURLEqual(uri, self.uri_secret)
+        assert_url_equal(uri, self.uri_secret)
 
         uri = client.prepare_request_uri(self.uri, scope=self.scope)
-        self.assertURLEqual(uri, self.uri_scope)
+        assert_url_equal(uri, self.uri_scope)

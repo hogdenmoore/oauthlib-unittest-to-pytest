@@ -1,5 +1,6 @@
+# MIGRATION: {"stage":"DONE","attempts":1,"tier":0,"model":"openai/gpt-oss-120b"}
 import json
-from unittest import TestCase, mock
+from unittest import mock
 
 from oauthlib.common import Request, urlencode
 from oauthlib.oauth2.rfc6749 import errors
@@ -18,7 +19,11 @@ def test_server_set_up_device_endpoint_instance_attributes_correctly():
 
     verification_uri = "test.com/device"
     verification_uri_complete = "test.com/device?user_code=123"
-    device = DeviceApplicationServer(validator,  verification_uri=verification_uri, verification_uri_complete=verification_uri_complete)
+    device = DeviceApplicationServer(
+        validator,
+        verification_uri=verification_uri,
+        verification_uri_complete=verification_uri_complete,
+    )
     device_vars = vars(device)
     assert device_vars["_verification_uri_complete"] == "test.com/device?user_code=123"
     assert device_vars["_verification_uri"] == "test.com/device"
