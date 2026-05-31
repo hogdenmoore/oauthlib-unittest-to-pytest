@@ -1,18 +1,15 @@
-# -*- coding: utf-8 -*-
+# MIGRATION: {"stage":"DONE","attempts":8,"tier":0,"model":"openai/gpt-oss-120b"}
 import os
+import jwt
+import pytest
 from time import time
 from unittest.mock import patch
-
-import jwt
 
 from oauthlib.common import Request
 from oauthlib.oauth2 import ServiceApplicationClient
 
-from tests.unittest import TestCase
 
-
-class ServiceApplicationClientTest(TestCase):
-
+class TestServiceApplicationClient:
     gt = ServiceApplicationClient.grant_type
 
     private_key = """
@@ -42,144 +39,142 @@ mfvGGg3xNjTMO7IdrwIDAQAB
 -----END PUBLIC KEY-----
 """
 
-    subject = 'resource-owner@provider.com'
+    subject = "resource-owner@provider.com"
 
-    issuer = 'the-client@provider.com'
+    issuer = "the-client@provider.com"
 
-    audience = 'https://provider.com/token'
+    audience = "https://provider.com/token"
 
     client_id = "someclientid"
     scope = ["/profile"]
-    kwargs = {
-        "some": "providers",
-        "require": "extra arguments"
-    }
+    kwargs = {"some": "providers", "require": "extra arguments"}
 
     body = "isnot=empty"
 
     body_up = "not=empty&grant_type=%s" % gt
     body_kwargs = body_up + "&some=providers&require=extra+arguments"
 
-    token_json = ('{   "access_token":"2YotnFZFEjr1zCsicMWpAA",'
-                  '    "token_type":"example",'
-                  '    "expires_in":3600,'
-                  '    "scope":"/profile",'
-                  '    "example_parameter":"example_value"}')
+    token_json = '{   "access_token":"2YotnFZFEjr1zCsicMWpAA",    "token_type":"example",    "expires_in":3600,    "scope":"/profile",    "example_parameter":"example_value"}'
     token = {
         "access_token": "2YotnFZFEjr1zCsicMWpAA",
         "token_type": "example",
         "expires_in": 3600,
         "scope": ["/profile"],
-        "example_parameter": "example_value"
+        "example_parameter": "example_value",
     }
 
-    @patch('time.time')
+    @patch("time.time")
     def test_request_body(self, t):
         t.return_value = time()
-        self.token['expires_at'] = self.token['expires_in'] + t.return_value
+        self.token["expires_at"] = self.token["expires_in"] + t.return_value
 
-        client = ServiceApplicationClient(
-                self.client_id, private_key=self.private_key)
+        client = ServiceApplicationClient(self.client_id, private_key=self.private_key)
 
         # Basic with min required params
-        body = client.prepare_request_body(issuer=self.issuer,
-                                           subject=self.subject,
-                                           audience=self.audience,
-                                           body=self.body)
-        r = Request('https://a.b', body=body)
-        self.assertEqual(r.isnot, 'empty')
-        self.assertEqual(r.grant_type, ServiceApplicationClient.grant_type)
+        body = client.prepare_request_body(
+            issuer=self.issuer,
+            subject=self.subject,
+            audience=self.audience,
+            body=self.body,
+        )
+        r = Request("https://a.b", body=body)
+        assert r.isnot == "empty"
+        assert r.grant_type == ServiceApplicationClient.grant_type
 
-        claim = jwt.decode(r.assertion, self.public_key, audience=self.audience, algorithms=['RS256'])
+        claim = jwt.decode(r.assertion, self.public_key, audience=self.audience, algorithms=["RS256"])
 
-        self.assertEqual(claim['iss'], self.issuer)
+        assert claim["iss"] == self.issuer
         # audience verification is handled during decode now
-        self.assertEqual(claim['sub'], self.subject)
-        self.assertEqual(claim['iat'], int(t.return_value))
-        self.assertNotIn('nbf', claim)
-        self.assertNotIn('jti', claim)
+        assert claim["sub"] == self.subject
+        assert claim["iat"] == int(t.return_value)
+        assert "nbf" not in claim
+        assert "jti" not in claim
 
         # Missing issuer parameter
-        self.assertRaises(ValueError, client.prepare_request_body,
-            issuer=None, subject=self.subject, audience=self.audience, body=self.body)
+        with pytest.raises(ValueError, match=r"."):
+            client.prepare_request_body(issuer=None, subject=self.subject, audience=self.audience, body=self.body)
 
         # Missing subject parameter
-        self.assertRaises(ValueError, client.prepare_request_body,
-            issuer=self.issuer, subject=None, audience=self.audience, body=self.body)
+        with pytest.raises(ValueError, match=r"."):
+            client.prepare_request_body(issuer=self.issuer, subject=None, audience=self.audience, body=self.body)
 
         # Missing audience parameter
-        self.assertRaises(ValueError, client.prepare_request_body,
-            issuer=self.issuer, subject=self.subject, audience=None, body=self.body)
+        with pytest.raises(ValueError, match=r"."):
+            client.prepare_request_body(issuer=self.issuer, subject=self.subject, audience=None, body=self.body)
 
         # Optional kwargs
         not_before = time() - 3600
-        jwt_id = '8zd15df4s35f43sd'
-        body = client.prepare_request_body(issuer=self.issuer,
-                                           subject=self.subject,
-                                           audience=self.audience,
-                                           body=self.body,
-                                           not_before=not_before,
-                                           jwt_id=jwt_id)
+        jwt_id = "8zd15df4s35f43sd"
+        body = client.prepare_request_body(
+            issuer=self.issuer,
+            subject=self.subject,
+            audience=self.audience,
+            body=self.body,
+            not_before=not_before,
+            jwt_id=jwt_id,
+        )
 
-        r = Request('https://a.b', body=body)
-        self.assertEqual(r.isnot, 'empty')
-        self.assertEqual(r.grant_type, ServiceApplicationClient.grant_type)
+        r = Request("https://a.b", body=body)
+        assert r.isnot == "empty"
+        assert r.grant_type == ServiceApplicationClient.grant_type
 
-        claim = jwt.decode(r.assertion, self.public_key, audience=self.audience, algorithms=['RS256'])
+        claim = jwt.decode(r.assertion, self.public_key, audience=self.audience, algorithms=["RS256"])
 
-        self.assertEqual(claim['iss'], self.issuer)
+        assert claim["iss"] == self.issuer
         # audience verification is handled during decode now
-        self.assertEqual(claim['sub'], self.subject)
-        self.assertEqual(claim['iat'], int(t.return_value))
-        self.assertEqual(claim['nbf'], not_before)
-        self.assertEqual(claim['jti'], jwt_id)
+        assert claim["sub"] == self.subject
+        assert claim["iat"] == int(t.return_value)
+        assert claim["nbf"] == not_before
+        assert claim["jti"] == jwt_id
 
-    @patch('time.time')
+    @patch("time.time")
     def test_request_body_no_initial_private_key(self, t):
         t.return_value = time()
-        self.token['expires_at'] = self.token['expires_in'] + t.return_value
+        self.token["expires_at"] = self.token["expires_in"] + t.return_value
 
-        client = ServiceApplicationClient(
-                self.client_id, private_key=None)
+        client = ServiceApplicationClient(self.client_id, private_key=None)
 
         # Basic with private key provided
-        body = client.prepare_request_body(issuer=self.issuer,
-                                           subject=self.subject,
-                                           audience=self.audience,
-                                           body=self.body,
-                                           private_key=self.private_key)
-        r = Request('https://a.b', body=body)
-        self.assertEqual(r.isnot, 'empty')
-        self.assertEqual(r.grant_type, ServiceApplicationClient.grant_type)
+        body = client.prepare_request_body(
+            issuer=self.issuer,
+            subject=self.subject,
+            audience=self.audience,
+            body=self.body,
+            private_key=self.private_key,
+        )
+        r = Request("https://a.b", body=body)
+        assert r.isnot == "empty"
+        assert r.grant_type == ServiceApplicationClient.grant_type
 
-        claim = jwt.decode(r.assertion, self.public_key, audience=self.audience, algorithms=['RS256'])
+        claim = jwt.decode(r.assertion, self.public_key, audience=self.audience, algorithms=["RS256"])
 
-        self.assertEqual(claim['iss'], self.issuer)
+        assert claim["iss"] == self.issuer
         # audience verification is handled during decode now
-        self.assertEqual(claim['sub'], self.subject)
-        self.assertEqual(claim['iat'], int(t.return_value))
+        assert claim["sub"] == self.subject
+        assert claim["iat"] == int(t.return_value)
 
         # No private key provided
-        self.assertRaises(ValueError, client.prepare_request_body,
-            issuer=self.issuer, subject=self.subject, audience=self.audience, body=self.body)
+        with pytest.raises(ValueError, match=r"."):
+            client.prepare_request_body(issuer=self.issuer, subject=self.subject, audience=self.audience, body=self.body)
 
-    @patch('time.time')
+    @patch("time.time")
     def test_parse_token_response(self, t):
         t.return_value = time()
-        self.token['expires_at'] = self.token['expires_in'] + round(t.return_value)
+        self.token["expires_at"] = self.token["expires_in"] + round(t.return_value)
 
         client = ServiceApplicationClient(self.client_id)
 
         # Parse code and state
         response = client.parse_request_body_response(self.token_json, scope=self.scope)
-        self.assertEqual(response, self.token)
-        self.assertEqual(client.access_token, response.get("access_token"))
-        self.assertEqual(client.refresh_token, response.get("refresh_token"))
-        self.assertEqual(client.token_type, response.get("token_type"))
+        assert response == self.token
+        assert client.access_token == response.get("access_token")
+        assert client.refresh_token == response.get("refresh_token")
+        assert client.token_type == response.get("token_type")
 
         # Mismatching state
-        self.assertRaises(Warning, client.parse_request_body_response, self.token_json, scope="invalid")
-        os.environ['OAUTHLIB_RELAX_TOKEN_SCOPE'] = '2'
+        with pytest.raises(Warning):
+            client.parse_request_body_response(self.token_json, scope="invalid")
+        os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "2"
         token = client.parse_request_body_response(self.token_json, scope="invalid")
-        self.assertTrue(token.scope_changed)
-        del os.environ['OAUTHLIB_RELAX_TOKEN_SCOPE']
+        assert token.scope_changed
+        del os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"]

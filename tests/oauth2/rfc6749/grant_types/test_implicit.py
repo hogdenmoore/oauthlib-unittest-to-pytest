@@ -1,43 +1,75 @@
+# MIGRATION: {"stage":"DONE","attempts":6,"tier":0,"model":"openai/gpt-oss-120b"}
 # -*- coding: utf-8 -*-
 from unittest import mock
+import urllib.parse as urlparse
+from collections import Counter
 
 from oauthlib.common import Request
 from oauthlib.oauth2.rfc6749.grant_types import ImplicitGrant
 from oauthlib.oauth2.rfc6749.tokens import BearerToken
 
-from tests.unittest import TestCase
+
+def assert_url_equal(a, b, parse_fragment=False):
+    """Compare two URLs ignoring order of query (and fragment if requested)."""
+    parsed_a = urlparse.urlparse(a, allow_fragments=parse_fragment)
+    parsed_b = urlparse.urlparse(b, allow_fragments=parse_fragment)
+
+    query_a = urlparse.parse_qsl(parsed_a.query)
+    query_b = urlparse.parse_qsl(parsed_b.query)
+
+    if parse_fragment:
+        fragment_a = urlparse.parse_qsl(parsed_a.fragment)
+        fragment_b = urlparse.parse_qsl(parsed_b.fragment)
+        assert Counter(fragment_a) == Counter(fragment_b)
+    else:
+        assert parsed_a.fragment == parsed_b.fragment
+
+    assert parsed_a.scheme == parsed_b.scheme
+    assert parsed_a.netloc == parsed_b.netloc
+    assert parsed_a.path == parsed_b.path
+    assert parsed_a.params == parsed_b.params
+    assert parsed_a.username == parsed_b.username
+    assert parsed_a.password == parsed_b.password
+    assert parsed_a.hostname == parsed_b.hostname
+    assert parsed_a.port == parsed_b.port
+    assert Counter(query_a) == Counter(query_b)
 
 
-class ImplicitGrantTest(TestCase):
+def assert_form_body_equal(a, b):
+    """Compare two URL-encoded form bodies ignoring parameter order."""
+    assert Counter(urlparse.parse_qsl(a)) == Counter(urlparse.parse_qsl(b))
 
-    def setUp(self):
+
+class TestImplicitGrant:
+    def setup_method(self):
         mock_client = mock.MagicMock()
-        mock_client.user.return_value = 'mocked user'
-        self.request = Request('http://a.b/path')
-        self.request.scopes = ('hello', 'world')
+        mock_client.user.return_value = "mocked user"
+        self.request = Request("http://a.b/path")
+        self.request.scopes = ("hello", "world")
         self.request.client = mock_client
-        self.request.client_id = 'abcdef'
-        self.request.response_type = 'token'
-        self.request.state = 'xyz'
-        self.request.redirect_uri = 'https://b.c/p'
+        self.request.client_id = "abcdef"
+        self.request.response_type = "token"
+        self.request.state = "xyz"
+        self.request.redirect_uri = "https://b.c/p"
 
         self.mock_validator = mock.MagicMock()
         self.auth = ImplicitGrant(request_validator=self.mock_validator)
 
-    @mock.patch('oauthlib.common.generate_token')
+    @mock.patch("oauthlib.common.generate_token")
     def test_create_token_response(self, generate_token):
-        generate_token.return_value = '1234'
+        generate_token.return_value = "1234"
         bearer = BearerToken(self.mock_validator, expires_in=1800)
-        h, _b, s = self.auth.create_token_response(self.request, bearer)
-        correct_uri = 'https://b.c/p#access_token=1234&token_type=Bearer&expires_in=1800&state=xyz&scope=hello+world'
-        self.assertEqual(s, 302)
-        self.assertURLEqual(h['Location'], correct_uri, parse_fragment=True)
-        self.assertEqual(self.mock_validator.save_token.call_count, 1)
 
-        correct_uri = 'https://b.c/p?access_token=1234&token_type=Bearer&expires_in=1800&state=xyz&scope=hello+world'
-        self.request.response_mode = 'query'
         h, _b, s = self.auth.create_token_response(self.request, bearer)
-        self.assertURLEqual(h['Location'], correct_uri)
+        correct_uri = "https://b.c/p#access_token=1234&token_type=Bearer&expires_in=1800&state=xyz&scope=hello+world"
+        assert s == 302
+        assert_url_equal(h["Location"], correct_uri, parse_fragment=True)
+        assert self.mock_validator.save_token.call_count == 1
+
+        correct_uri = "https://b.c/p?access_token=1234&token_type=Bearer&expires_in=1800&state=xyz&scope=hello+world"
+        self.request.response_mode = "query"
+        h, _b, s = self.auth.create_token_response(self.request, bearer)
+        assert_url_equal(h["Location"], correct_uri)
 
     def test_custom_validators(self):
         self.authval1, self.authval2 = mock.Mock(), mock.Mock()
@@ -53,10 +85,10 @@ class ImplicitGrantTest(TestCase):
 
         bearer = BearerToken(self.mock_validator)
         self.auth.create_token_response(self.request, bearer)
-        self.assertTrue(self.tknval1.called)
-        self.assertTrue(self.tknval2.called)
-        self.assertTrue(self.authval1.called)
-        self.assertTrue(self.authval2.called)
+        assert self.tknval1.called
+        assert self.tknval2.called
+        assert self.authval1.called
+        assert self.authval2.called
 
     def test_error_response(self):
         pass
